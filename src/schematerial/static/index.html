@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>schematerial</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">schematerial</div>
+    <nav id="pairs" class="pairs" aria-label="Mapping direction"></nav>
+    <div class="bar-right">
+      <span id="counts" class="counts"></span>
+      <a id="download" class="button ghost" href="#" download>Download SSSOM</a>
+      <button id="toggle-assistant" class="button ghost" aria-pressed="false">Assistant</button>
+      <button id="open-settings" class="button ghost" aria-label="Settings">Settings</button>
+    </div>
+  </header>
+  <main class="layout" id="layout">
+    <aside class="types" aria-label="Source types">
+      <div class="types-head">
+        <input id="type-filter" type="search" placeholder="Filter source types" aria-label="Filter source types">
+        <div class="seg" role="group" aria-label="Show">
+          <button data-show="all" class="on">All</button>
+          <button data-show="open">Open</button>
+          <button data-show="done">Mapped</button>
+        </div>
+      </div>
+      <ul id="type-list" class="type-list"></ul>
+    </aside>
+    <section id="detail" class="detail" aria-live="polite">
+      <div class="empty">Pick a source type on the left.</div>
+    </section>
+    <aside id="assistant" class="assistant" hidden aria-label="Assistant"></aside>
+  </main>
+  <dialog id="dialog"></dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,52 +1,46 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
 [project]
 name = "schematerial"
-version = "0.0.0"
-description = "Semantic crosswalk compiler for materials-science data models"
-requires-python = ">=3.12,<3.14"
+version = "0.2.0.dev0"
+description = "Map bam-masterdata v0 to v1 and to PMDco, with a lexical and structural matcher and an AI assistant"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "src/schematerial/sources/assets/PMDco-LICENSE.txt"]
+authors = [{ name = "Esma B. Boydas" }]
+requires-python = ">=3.11"
 dependencies = [
-    "fastapi>=0.115",
-    "jsonschema>=4.0",
-    "linkml==1.11.1",
-    "linkml-map==0.5.2",
-    "linkml-runtime==1.11.1",
-    "pydantic>=2.0",
-    "pyyaml>=6.0",
-    "rdflib==7.6.0",
-    "sssom==0.4.21",
-    "uvicorn>=0.30",
+  "bam-masterdata==0.19.0",
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
+  "httpx>=0.27",
+  "pyjwt[crypto]>=2.8",
+  "PyYAML>=6",
+  "filelock>=3.16",
 ]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6", "sssom>=0.4", "playwright>=1.49"]
 
 [project.scripts]
 schematerial = "schematerial.cli:main"
-schematerial-schema = "schematerial.schema.generate:main"
-schematerial-web = "schematerial.web.__main__:main"
-
-[dependency-groups]
-dev = [
-    # Starlette's TestClient transport; the app itself never makes HTTP requests.
-    "httpx2>=0.29",
-    "pytest>=8.0",
-    "pyright>=1.1",
-    "ruff>=0.9",
-]
-
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/schematerial"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning:bam_masterdata.*", "ignore::DeprecationWarning:starlette.*", "ignore::DeprecationWarning:fastapi.*"]
 
 [tool.ruff]
-src = ["src"]
-# models/ is generated output. Formatting it would make the tree disagree with
-# what `uv run schematerial-schema` produces.
-extend-exclude = ["src/schematerial/models"]
 line-length = 100
-target-version = "py312"
+target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP"]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["RUF001"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Body"]
