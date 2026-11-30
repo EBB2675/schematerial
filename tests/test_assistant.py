@@ -139,12 +139,12 @@ def test_a_failed_stream_is_not_treated_as_an_answer(project, provider, fake):
 
 
 def test_an_expired_token_is_refreshed_once(project, provider, fake, signed_in):
-    record = json.loads(signed_in.path.read_text())
+    record = json.loads(signed_in.path.read_text(encoding="utf-8"))
     original = record["access_token"]
     fake.script = [{"status": 401, "body": {"detail": "expired"}}, {"text": "fine"}]
     events = run(Conversation(project, PAIR), provider)
     assert events[-1]["type"] == "done"
-    assert json.loads(signed_in.path.read_text())["access_token"] != original
+    assert json.loads(signed_in.path.read_text(encoding="utf-8"))["access_token"] != original
 
 
 def test_the_model_list_keeps_listed_entries_in_order(provider):

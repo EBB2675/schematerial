@@ -13,7 +13,7 @@ from schematerial.agent.chatgpt import ChatGPTAccount, SignInFailed, SignInNeede
 
 
 def stored(account):
-    return json.loads(account.path.read_text())
+    return json.loads(account.path.read_text(encoding="utf-8"))
 
 
 def test_first_sign_in_registers_and_stores_tokens_privately(account, fake):
@@ -76,7 +76,7 @@ def test_without_the_plan_scope_no_token_is_handed_out(account, fake):
 def test_refresh_rotates_and_a_terminal_error_asks_for_sign_in(signed_in, fake):
     before = stored(signed_in)
     record = {**before, "expires_at": time.time() + 10}  # close to expiry
-    signed_in.path.write_text(json.dumps(record))
+    signed_in.path.write_text(json.dumps(record), encoding="utf-8")
     token = signed_in.access_token()
     after = stored(signed_in)
     assert token == after["access_token"] != before["access_token"]
@@ -130,7 +130,9 @@ def test_independent_processes_share_refresh_transaction(signed_in, fake, force)
 
     fake.refresh_delay = 0.5
     before = stored(signed_in)
-    signed_in.path.write_text(json.dumps({**before, "expires_at": time.time() + 10}))
+    signed_in.path.write_text(
+        json.dumps({**before, "expires_at": time.time() + 10}), encoding="utf-8"
+    )
     code = """
 import sys, time
 from pathlib import Path

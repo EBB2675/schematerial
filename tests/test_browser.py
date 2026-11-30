@@ -11,7 +11,9 @@ def page():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = browser.new_page()
-        script = (Path(__file__).parents[1] / "src/schematerial/static/app.js").read_text()
+        script = (Path(__file__).parents[1] / "src/schematerial/static/app.js").read_text(
+            encoding="utf-8"
+        )
         # Only suppress application startup; render and exercise the production DOM handlers.
         page.add_script_tag(content=script[: script.rindex("start().catch")])
         page.evaluate("""() => {

@@ -191,7 +191,7 @@ def test_existing_metadata_survives_new_defaults_and_review(tmp_path):
     reopened = Crosswalk(crosswalk.path, PAIR, "different", "different")
     assert metadata(reopened.text()) == before
     reopened.decide(**decision("accept"))
-    after = metadata(reopened.path.read_text())
+    after = metadata(reopened.path.read_text(encoding="utf-8"))
     assert after.pop("curie_map").items() >= before.pop("curie_map").items()
     assert after == before
     assert reopened.rows()[0]["subject_source_version"] == "0.19.0/v0"
@@ -200,7 +200,7 @@ def test_existing_metadata_survives_new_defaults_and_review(tmp_path):
 def test_malformed_legacy_metadata_fails_without_touching_file(tmp_path):
     path = tmp_path / "x.sssom.tsv"
     original = "#curie_map:\n#  bamv0: urn:bam-masterdata:v0:\nsubject_id\tobject_id\n"
-    path.write_text(original)
+    path.write_text(original, encoding="utf-8")
     with pytest.raises(ValueError, match=r"Invalid SSSOM metadata.*file left unchanged"):
         new(tmp_path)
-    assert path.read_text() == original
+    assert path.read_text(encoding="utf-8") == original

@@ -74,7 +74,7 @@ def test_review_through_the_server_writes_sssom(client, project):
 
     text = client.get(f"/api/pairs/{PAIR}/download").text
     assert text.startswith("#curie_map:")
-    assert (project.folder / "mappings" / f"{PAIR}.sssom.tsv").read_text() == text
+    assert (project.folder / "mappings" / f"{PAIR}.sssom.tsv").read_text(encoding="utf-8") == text
     types = client.get(f"/api/pairs/{PAIR}/types").json()["types"]
     job = next(item for item in types if item["code"] == "PYIRON_JOB")
     assert job["status"]["type_accepted"] == 1 and job["status"]["rejected"] == 1
@@ -155,7 +155,7 @@ def test_reopened_crosswalk_license_survives_settings_download_and_decision(proj
         },
     )
     assert response.status_code == 200
-    assert f"#license: {license}" in crosswalk.path.read_text()
+    assert f"#license: {license}" in crosswalk.path.read_text(encoding="utf-8")
 
 
 def test_license_default_applies_to_browsed_but_unsaved_crosswalk(client, project):
