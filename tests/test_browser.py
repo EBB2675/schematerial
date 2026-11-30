@@ -145,26 +145,34 @@ def test_accepting_type_updates_field_target_and_undo_clears_it(page):
       toast = () => {};
       reloadDetail = async () => {};
       refreshTypes = async () => {};
-      await productionDecide({decision: 'accept', subject_id: 'source:type', object_id: 'target:new'}, 'Accepted');
+      await productionDecide(
+        {decision: 'accept', subject_id: 'source:type', object_id: 'target:new'}, 'Accepted');
     }""")
     assert page.evaluate("state.fieldTarget") == "new"
     page.evaluate("""async () => {
-      await productionDecide({decision: 'remove', subject_id: 'source:type', object_id: 'target:new'}, 'Undone');
+      await productionDecide(
+        {decision: 'remove', subject_id: 'source:type', object_id: 'target:new'}, 'Undone');
     }""")
     assert page.evaluate("state.fieldTarget") is None
 
 
-def test_workspace_layout(page):
+def test_workspace_layout(page, tmp_path):
     root = Path(__file__).parents[1] / "src/schematerial/static"
-    page.evaluate("html => { document.body.innerHTML = html; }", root.joinpath("index.html").read_text())
-    page.add_style_tag(content=root.joinpath("app.css").read_text())
+    page.evaluate(
+        "html => { document.body.innerHTML = html; }",
+        root.joinpath("index.html").read_text(encoding="utf-8"),
+    )
+    page.add_style_tag(content=root.joinpath("app.css").read_text(encoding="utf-8"))
     page.evaluate("""() => {
-      state.info.pairs = [{key: 'a', source: 'bam-v0', target: 'bam-v1', counts: {accepted: 0, suggested: 3}}];
+      state.info.pairs = [{key: 'a', source: 'bam-v0', target: 'bam-v1',
+        counts: {accepted: 0, suggested: 3}}];
       state.pair = 'a';
-      state.detail = {type: {id: 'source:sample', label: 'Sample', description: 'A material sample for analysis.',
+      state.detail = {type: {id: 'source:sample', label: 'Sample',
+        description: 'A material sample for analysis.',
         parents: [], previous: [], iris: [], fields: [{id: 'source:field'}]},
-        candidates: [{subject_id: 'source:sample', object_id: 'target:sample', object_label: 'Sample',
-          score: 5, evidence: ['Matching name and structure'], review: ['Check required fields']}], mappings: []};
+        candidates: [{subject_id: 'source:sample', object_id: 'target:sample',
+          object_label: 'Sample', score: 5, evidence: ['Matching name and structure'],
+          review: ['Check required fields']}], mappings: []};
       state.fieldTarget = 'sample';
       state.targetTypes = [{id: 'target:sample', label: 'Sample'}];
       state.types = [{code: 'sample', label: 'Sample', parents: [], status: {}}];
@@ -173,7 +181,7 @@ def test_workspace_layout(page):
     assert page.get_by_text("Check required fields", exact=True).is_visible()
     assert page.get_by_role("button", name="Accept", exact=True).count() == 2
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.screenshot(path="/tmp/schematerial-desktop.png", full_page=True)
+    page.screenshot(path=tmp_path / "schematerial-desktop.png", full_page=True)
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.screenshot(path="/tmp/schematerial-mobile.png", full_page=True)
+    page.screenshot(path=tmp_path / "schematerial-mobile.png", full_page=True)
