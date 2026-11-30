@@ -10,7 +10,7 @@ from schematerial.model import Schema
 SCHEMAS = {
     "bam-v0": "bam-masterdata v0",
     "bam-v1": "bam-masterdata v1",
-    "pmdco": "PMDco 3.1.0",
+    "pmdco": "PMDco 3.1.2",
 }
 
 

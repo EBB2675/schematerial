@@ -1,4 +1,4 @@
-"""The real schemas: bam-masterdata 0.19.0 v0/v1 and the bundled PMDco 3.1.0."""
+"""The real schemas: bam-masterdata 0.19.0 v0/v1 and the bundled PMDco 3.1.2."""
 
 from schematerial.crosswalk import Crosswalk
 from schematerial.matching import Matcher
