@@ -23,6 +23,8 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+import yaml
+
 from schematerial import __version__
 from schematerial.sources import Pair, prefixes
 
@@ -101,6 +103,15 @@ class Crosswalk:
         self.license = license
         self._lock = threading.RLock()
         self._rows: dict[tuple[str, str], dict[str, str]] = {}
+        self.metadata = {
+            "curie_map": {},
+            "mapping_set_id": f"urn:schematerial:mappings:{self.pair.key}",
+            "mapping_set_title": self.pair.title,
+            "license": license,
+            "subject_source_version": subject_version,
+            "object_source_version": object_version,
+            "mapping_tool": f"schematerial {__version__}",
+        }
         self._read()
 
     # --- reading and writing -------------------------------------------------
@@ -109,6 +120,24 @@ class Crosswalk:
         if not self.path.is_file():
             return
         text = self.path.read_text(encoding="utf-8")
+        header = "\n".join(line[1:] for line in text.splitlines() if line.startswith("#"))
+        try:
+            metadata = yaml.safe_load(header) if header.strip() else {}
+            if not isinstance(metadata, dict):
+                raise ValueError("expected a YAML mapping")
+            curies = metadata.get("curie_map", {})
+            if not isinstance(curies, dict) or any(
+                not isinstance(k, str) or not isinstance(v, str) for k, v in curies.items()
+            ):
+                raise ValueError("curie_map must map strings to strings")
+        except (yaml.YAMLError, ValueError) as error:
+            raise ValueError(
+                f"Invalid SSSOM metadata in {self.path}; file left unchanged: {error}"
+            ) from error
+        self.metadata.update(metadata)
+        self.license = self.metadata["license"]
+        self.subject_version = self.metadata["subject_source_version"]
+        self.object_version = self.metadata["object_source_version"]
         body = "\n".join(line for line in text.splitlines() if not line.startswith("#"))
         for row in csv.DictReader(io.StringIO(body), delimiter="\t"):
             clean = {column: (row.get(column) or "").strip() for column in COLUMNS}
@@ -131,15 +160,17 @@ class Crosswalk:
                 )
                 if (value := row.get(key)) and ":" in value
             }
+            metadata = dict(self.metadata)
+            metadata["license"] = self.license
+            metadata["curie_map"] = {
+                **{prefix: curies[prefix] for prefix in sorted(used) if prefix in curies},
+                **self.metadata.get("curie_map", {}),
+            }
             header = [
-                "#curie_map:",
-                *(f"#  {prefix}: {curies[prefix]}" for prefix in sorted(used) if prefix in curies),
-                f"#mapping_set_id: urn:schematerial:mappings:{self.pair.key}",
-                f"#mapping_set_title: {self.pair.title}",
-                f"#license: {self.license}",
-                f"#subject_source_version: {self.subject_version}",
-                f"#object_source_version: {self.object_version}",
-                f"#mapping_tool: schematerial {__version__}",
+                "#" + line
+                for line in yaml.safe_dump(
+                    metadata, sort_keys=False, allow_unicode=True
+                ).splitlines()
             ]
             out = io.StringIO()
             writer = csv.DictWriter(
@@ -179,12 +210,15 @@ class Crosswalk:
             row = self._rows.get((subject_id, object_id))
             return dict(row, status=status(row)) if row else None
 
-    def accepted_objects(self, subject_id: str) -> list[str]:
+    def accepted_mappings(self, subject_id: str) -> list[dict[str, str]]:
         return [
-            row["object_id"]
+            row
             for row in self.rows(subject_id)
             if row["subject_id"] == subject_id and row["status"] == "accepted"
         ]
+
+    def accepted_objects(self, subject_id: str) -> list[str]:
+        return [row["object_id"] for row in self.accepted_mappings(subject_id)]
 
     def counts(self) -> dict[str, int]:
         found = {"suggested": 0, "accepted": 0, "rejected": 0}

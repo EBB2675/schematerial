@@ -7,11 +7,19 @@ hierarchy, checked against what the parent type is already mapped to.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from schematerial.matching.candidate import Candidate
 from schematerial.matching.text import Weights, name_words, normalized, words
 from schematerial.model import Field, Schema, Type
 
 GATE = 0.3
+
+
+@dataclass(frozen=True)
+class Anchor:
+    id: str
+    evidence: str
 
 
 class Index:
@@ -56,7 +64,7 @@ def _label(element: Type | Field) -> str:
 def candidates(
     element: Type | Field,
     index: Index,
-    parent_targets: list[str] | None = None,
+    parent_targets: list[str] | list[Anchor] | None = None,
     limit: int = 5,
     only: str | None = None,
 ) -> list[Candidate]:
@@ -66,6 +74,11 @@ def candidates(
     declared by the parent's IRIs). A candidate below one of them fits the
     hierarchy; a candidate elsewhere is flagged.
     """
+    anchors = [
+        parent if isinstance(parent, Anchor) else Anchor(parent, "parent mapping")
+        for parent in parent_targets or []
+    ]
+    parent_ids = [anchor.id for anchor in anchors]
     names = name_words(element.code.rsplit(".", 1)[-1].lstrip("$"), element.label)
     description = set(words(element.description))
     declared_ids = {found.id for iri in element.iris if (found := index.by_uri.get(iri))}
@@ -91,14 +104,17 @@ def candidates(
         if definition >= 0.1:
             candidate.evidence.append(f"description and definition overlap ({definition:.2f})")
         fits = False
-        for parent in parent_targets or []:
+        for anchor in anchors:
+            parent = anchor.id
             if index.under(item.id, parent) and item.id != parent:
                 fits = True
                 candidate.structural = True
-                candidate.evidence.append(f"sits below {parent}, where the parent type maps")
+                candidate.evidence.append(
+                    f"sits below {parent}, where the parent type maps ({anchor.evidence})"
+                )
                 break
         if parent_targets and not fits:
-            if item.id in parent_targets:
+            if item.id in parent_ids:
                 candidate.review.append(
                     "the parent type already maps to this class: is this "
                     "type the same, or a narrower kind?"
@@ -106,7 +122,7 @@ def candidates(
             else:
                 candidate.review.append(
                     "not below the class the parent type maps to ("
-                    + ", ".join(parent_targets)
+                    + ", ".join(f"{a.id}; {a.evidence}" for a in anchors)
                     + ")"
                 )
         if not item.description:

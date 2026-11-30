@@ -30,6 +30,7 @@ class FakeOpenAI:
         jwk.update({"kid": "k1", "alg": "RS256", "use": "sig"})
         self.jwk = jwk
         self.codes: dict[str, dict[str, Any]] = {}
+        self.refresh_delay = 0.0
         self.refresh_tokens: dict[str, str] = {}
         self.revoked: list[str] = []
         self.authorize_requests: list[dict[str, str]] = []
@@ -182,6 +183,7 @@ class FakeOpenAI:
                             return self.reply(400, {"error": "invalid_grant"})
                         return self.reply(200, fake.tokens(pending["client_id"], pending["nonce"]))
                     if form.get("grant_type") == "refresh_token":
+                        time.sleep(fake.refresh_delay)
                         owner = fake.refresh_tokens.pop(form.get("refresh_token", ""), None)
                         if owner is None or owner != form.get("client_id"):
                             return self.reply(400, {"error": "refresh_token_reused"})

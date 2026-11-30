@@ -39,3 +39,81 @@ def test_v0_to_v1_and_v1_to_pmdco_find_the_declared_links(tmp_path):
     best = matcher.type_candidates("SIMULATION", crosswalk)[0]
     assert best.object_id == "pmdco:PMD_0000933" and best.declared
     assert any("pmdco:PMD_0000583" in text for text in best.evidence)  # under its parent's class
+
+
+def test_formal_plan_definition_reaches_matcher_and_assistant(project):
+    from schematerial.agent.tools import Context, get_type
+    from schematerial.matching.text import words
+
+    item = schema("pmdco").type("obo:IAO_0000104")
+    assert item.description.startswith("A directive information entity")
+    assert "2009" not in item.description
+    matcher = Matcher(PAIRS["bam-v1_to_pmdco"])
+    assert matcher.index.definitions[item.id] == set(words(item.description))
+    context = Context(project, "bam-v1_to_pmdco", "urn:test", "Test")
+    assert get_type(context, "target", item.id)["description"] == item.description
+
+
+def test_parent_mapping_predicates_preserve_valid_declared_anchor(tmp_path):
+    from schematerial.crosswalk import MANUAL, PREDICATES, Reviewer
+
+    matcher = Matcher(PAIRS["bam-v1_to_pmdco"])
+    crosswalk = Crosswalk(tmp_path / "hierarchy.tsv", matcher.pair, "a", "b")
+    subject, target = "bamv1:ANALYSIS", "pmdco:PMD_0025012"
+    baseline = matcher.check(subject, target, crosswalk)
+    for predicate in PREDICATES:
+        crosswalk.decide(
+            decision="accept",
+            reviewer=Reviewer("urn:reviewer"),
+            subject_id="bamv1:COMPUTATION",
+            subject_label="Computation",
+            predicate=predicate,
+            object_id="pmdco:PMD_0000933",
+            object_label="simulation process",
+            justification=MANUAL,
+            author_id="urn:reviewer",
+        )
+        found = matcher.check(subject, target, crosswalk)
+        if predicate in {"skos:narrowMatch", "skos:relatedMatch", "skos:closeMatch"}:
+            assert found == baseline
+            assert any("declared parent IRI" in e for e in found["evidence"])
+        else:
+            assert any("not below" in e and predicate in e for e in found["review"])
+
+
+def test_pinned_ontology_loads_in_fresh_autocrlf_checkout(tmp_path):
+    import os
+    import shutil
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).parents[1]
+    snapshot = tmp_path / "snapshot"
+    snapshot.mkdir()
+    shutil.copytree(root / "src", snapshot / "src", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copyfile(root / ".gitattributes", snapshot / ".gitattributes")
+
+    def git(*args, cwd=snapshot):
+        return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+    git("init")
+    git("-c", "core.autocrlf=false", "add", ".")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-m", "Snapshot")
+    checkout = tmp_path / "checkout"
+    git("clone", "--no-local", "--config", "core.autocrlf=true", str(snapshot), str(checkout))
+    assert git("config", "core.autocrlf", cwd=checkout).stdout.strip() == b"true"
+    # Import the freshly checked-out package, not the editable working tree.
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from schematerial.sources.pmdco import load; "
+            "assert load().type('pmdco:PMD_0000933').label == 'simulation process'",
+        ],
+        cwd=checkout,
+        env={**os.environ, "PYTHONPATH": str(checkout / "src")},
+        check=True,
+        capture_output=True,
+        text=True,
+    )

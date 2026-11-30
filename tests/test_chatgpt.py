@@ -121,3 +121,54 @@ def test_disclosure_is_remembered(signed_in, tmp_path):
     signed_in.mark_disclosure_seen()
     again = ChatGPTAccount(home=signed_in.home, issuer=signed_in.issuer)
     assert again.status()["disclosure_seen"]
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_independent_processes_share_refresh_transaction(signed_in, fake, force):
+    import subprocess
+    from concurrent.futures import ThreadPoolExecutor
+
+    fake.refresh_delay = 0.5
+    before = stored(signed_in)
+    signed_in.path.write_text(json.dumps({**before, "expires_at": time.time() + 10}))
+    code = """
+import sys, time
+from pathlib import Path
+from schematerial.agent.chatgpt import ChatGPTAccount
+account = ChatGPTAccount(Path(sys.argv[1]), sys.argv[2])
+while not Path(sys.argv[3]).exists():
+    time.sleep(0.01)
+if sys.argv[4] == 'True':
+    token = account.refresh(force=True, rejected_token=sys.argv[5])
+else:
+    token = account.access_token()
+print(token)
+"""
+    gate = signed_in.home / "start"
+    commands = [
+        sys.executable,
+        "-c",
+        code,
+        str(signed_in.home),
+        signed_in.issuer,
+        str(gate),
+        str(force),
+        before["access_token"],
+    ]
+    with ThreadPoolExecutor(2) as pool:
+        futures = [
+            pool.submit(
+                subprocess.run, commands, capture_output=True, text=True, timeout=30, check=True
+            )
+            for _ in range(2)
+        ]
+        gate.touch()
+        tokens = [future.result().stdout.strip() for future in futures]
+    assert tokens[0] == tokens[1] == stored(signed_in)["access_token"]
+    assert tokens[0] != before["access_token"]
+    refreshes = [r for r in fake.token_requests if r["grant_type"] == "refresh_token"]
+    assert len(refreshes) == 1
+    # A delayed 401 for the old generation must also reuse the new credentials.
+    another = ChatGPTAccount(signed_in.home, signed_in.issuer)
+    assert another.refresh(force=True, rejected_token=before["access_token"]) == tokens[0]
+    assert stored(signed_in)["refresh_token"] in fake.refresh_tokens

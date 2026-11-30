@@ -43,15 +43,20 @@ class Matcher:
 
     # --- types -------------------------------------------------------------------
 
-    def parent_targets(self, item: Type, crosswalk: Crosswalk) -> list[str]:
-        """Ontology classes the nearest mapped ancestor maps to: accepted first, then declared."""
+    def parent_targets(self, item: Type, crosswalk: Crosswalk) -> list[ontology.Anchor]:
+        """Nearest sound superclass anchors; approximate mappings are not equivalence."""
         for code in self.source.ancestors(item.code):
             parent = self.source.type(code)
             if parent is None:
                 continue
-            found = crosswalk.accepted_objects(parent.id) or ontology.declared_targets(
-                parent, self.index
-            )
+            found = [
+                ontology.Anchor(row["object_id"], f"reviewed {row['predicate_id']}")
+                for row in crosswalk.accepted_mappings(parent.id)
+                if row["predicate_id"] in {"skos:exactMatch", "skos:broadMatch"}
+            ] or [
+                ontology.Anchor(identifier, "declared parent IRI")
+                for identifier in ontology.declared_targets(parent, self.index)
+            ]
             if found:
                 return found
         return []

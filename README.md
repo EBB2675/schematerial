@@ -84,7 +84,10 @@ type `SAMPLE`), `pmdco:PMD_0000933`, `obo:BFO_0000015`. The file header holds
 the prefix map. bam-masterdata has no IRIs of its own, so `bamv0:` and `bamv1:`
 expand to `urn:bam-masterdata:v0:` and `urn:bam-masterdata:v1:`.
 
-The crosswalk license defaults to CC0 1.0. Change it in Settings.
+New crosswalks default to CC0 1.0; Settings changes this default for new files only.
+Existing files retain their license and mapping-set metadata. To intentionally change
+an existing crosswalk's license, edit that file's `#license:` header while the app is
+closed. Invalid YAML metadata is reported without overwriting the file.
 
 ## The assistant
 
@@ -115,7 +118,8 @@ control.
 
 ```bash
 uv pip install -e ".[dev]"
-pytest
+python -m playwright install --with-deps chromium
+pytest -q
 ruff check src tests
 ```
 

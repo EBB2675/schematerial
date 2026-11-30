@@ -328,7 +328,7 @@ function fieldTable() {
       h("div", { class: "mono" }, field.code),
       h("div", { class: "meta" }, [field.label !== field.code ? field.label : null, field.data_type, field.units, field.multivalued ? "list" : null, field.mandatory ? "required" : null].filter(Boolean).join(" · ")));
     let proposal, actions;
-    if (decided.length) {
+    if (decided.some((m) => m.status === "accepted")) {
       proposal = h("td", {}, decided.map((m) => h("div", {}, statusTag(m), " ", h("span", { class: "mono" }, m.object_id.split("/").pop()), " ", h("span", { class: "meta" }, m.predicate_id.replace("skos:", "")))));
       actions = h("td", { class: "actions" }, decided.map((m) => h("button", { class: "button small ghost", onclick: () => decide({ decision: "remove", subject_id: m.subject_id, object_id: m.object_id }, "Undone") }, "Undo")));
     } else if (suggested.length) {
@@ -345,7 +345,7 @@ function fieldTable() {
         !state.toOntology && targetFields.length ? h("optgroup", { label: "Any target field" },
           targetFields.map((t) => h("option", { value: t.id, "data-origin": "manual" }, `${t.code}${t.units ? ` [${t.units}]` : ""}`))) : null);
       const predicate = predicateSelect("skos:closeMatch");
-      const why = best ? reasons(best) : h("div", { class: "meta" }, row.ruled.length ? `ruled out: ${row.ruled.slice(0, 2).map((r) => r.reason).join("; ")}` : "no candidate");
+      const why = h("div", {}, best ? reasons(best) : h("div", { class: "meta" }, row.ruled.length ? `ruled out: ${row.ruled.slice(0, 2).map((r) => r.reason).join("; ")}` : "no candidate"));
       proposal = h("td", {}, options.length || targetFields.length ? select : null, why);
       const send = (decision) => {
         const option = select.selectedOptions[0];
@@ -353,14 +353,20 @@ function fieldTable() {
         decide({ decision, origin: option.dataset.origin, subject_id: field.id, object_id: option.value, predicate: predicate.value }, decision === "accept" ? "Accepted" : "Rejected");
       };
       select.addEventListener("change", () => {
-        const chosen = row.candidates.find((c) => c.object_id === select.value);
-        why.replaceWith(chosen ? reasons(chosen) : h("div", { class: "meta" }, "picked by hand"));
+        const chosen = select.selectedOptions[0]?.dataset.origin === "matcher" ? row.candidates.find((c) => c.object_id === select.value) : null;
+        why.replaceChildren(chosen ? reasons(chosen) : h("div", { class: "meta" }, "picked by hand"));
       });
       actions = (options.length || targetFields.length) ? h("td", { class: "actions" }, predicate,
         h("button", { class: "button small good", onclick: () => send("accept") }, "Accept"),
         h("button", { class: "button small bad", onclick: () => send("reject") }, "Reject")) : h("td", {});
     }
-    return h("tr", { class: decided.length ? "decided" : "" }, source, proposal, actions);
+    if (!decided.some((m) => m.status === "accepted")) {
+      for (const m of decided) {
+        proposal.append(h("div", {}, statusTag(m), " ", h("span", { class: "mono" }, m.object_id)));
+        actions.append(h("button", { class: "button small ghost", onclick: () => decide({ decision: "remove", subject_id: m.subject_id, object_id: m.object_id }, "Undone") }, "Undo"));
+      }
+    }
+    return h("tr", { class: decided.some((m) => m.status === "accepted") ? "decided" : "" }, source, proposal, actions);
   });
   return h("table", { class: "fields" },
     h("thead", {}, h("tr", {}, h("th", {}, "Source field"), h("th", {}, "Proposal"), h("th", {}, ""))),
@@ -598,7 +604,7 @@ function openSettings() {
     h("h2", {}, "Settings"),
     h("label", {}, "Your ORCID (written as reviewer into the crosswalk)", reviewer),
     h("label", {}, "Your name", name),
-    h("label", {}, "License of the crosswalk files", license),
+    h("label", {}, "Default license for new crosswalk files", license),
     h("h2", { style: "margin-top:18px" }, "Assistant"), accountPart),
   [h("button", { class: "button ghost", onclick: closeDialog }, "Cancel"),
    h("button", { class: "button", onclick: async () => {

@@ -106,7 +106,7 @@ def test_states_use_reviewer_and_predicate_modifier(tmp_path):
         "bamv1:SAMPLE": "orcid:0000-0002-1825-0097",
         "bamv1:MATERIAL": "orcid:0000-0002-1825-0097",
     }
-    assert "#  orcid: https://orcid.org/" in text and "#  bamv1: urn:bam-masterdata:v1:" in text
+    assert "#  orcid: https://orcid.org/" in text and "#  bamv1: 'urn:bam-masterdata:v1:'" in text
     assert "#license: " in text and "#mapping_set_id: urn:schematerial:mappings:" in text
 
 
@@ -147,3 +147,60 @@ def test_rows_of_a_type_include_its_fields(tmp_path):
         "bamv0:SAMPLE",
         "bamv0:SAMPLE/$NAME",
     }
+
+
+def metadata(text):
+    import yaml
+
+    return yaml.safe_load("\n".join(line[1:] for line in text.splitlines() if line.startswith("#")))
+
+
+def test_export_with_all_review_states_parses_with_sssom(tmp_path):
+    from sssom.parsers import parse_sssom_table
+    from sssom.validators import validate
+
+    crosswalk = new(tmp_path)
+    crosswalk.decide(**decision("accept"))
+    crosswalk.decide(**decision("reject", object_id="bamv1:MATERIAL"))
+    crosswalk.suggest(**suggestion(object_id="bamv1:SIMULATION"))
+    parsed = parse_sssom_table(str(crosswalk.path))
+    validate(parsed)
+    assert len(parsed.df) == 3
+    assert parsed.metadata["license"] == crosswalk.license
+    assert parsed.prefix_map["bamv0"] == "urn:bam-masterdata:v0:"
+    assert set(parsed.df["predicate_id"]) == {"skos:closeMatch"}
+    assert (
+        parsed.df.loc[parsed.df.object_id == "bamv1:MATERIAL", "predicate_modifier"].iloc[0]
+        == "Not"
+    )
+    assert metadata(crosswalk.text())["curie_map"]["urn"] == "urn:"
+
+
+def test_existing_metadata_survives_new_defaults_and_review(tmp_path):
+    crosswalk = new(tmp_path)
+    crosswalk.license = "https://creativecommons.org/licenses/by/4.0/"
+    crosswalk.metadata.update(
+        {
+            "mapping_set_id": "urn:original:set",
+            "comment": "yes: # literal",
+            "curie_map": {"custom": "urn:custom:"},
+        }
+    )
+    crosswalk.suggest(**suggestion())
+    before = metadata(crosswalk.text())
+    reopened = Crosswalk(crosswalk.path, PAIR, "different", "different")
+    assert metadata(reopened.text()) == before
+    reopened.decide(**decision("accept"))
+    after = metadata(reopened.path.read_text())
+    assert after.pop("curie_map").items() >= before.pop("curie_map").items()
+    assert after == before
+    assert reopened.rows()[0]["subject_source_version"] == "0.19.0/v0"
+
+
+def test_malformed_legacy_metadata_fails_without_touching_file(tmp_path):
+    path = tmp_path / "x.sssom.tsv"
+    original = "#curie_map:\n#  bamv0: urn:bam-masterdata:v0:\nsubject_id\tobject_id\n"
+    path.write_text(original)
+    with pytest.raises(ValueError, match=r"Invalid SSSOM metadata.*file left unchanged"):
+        new(tmp_path)
+    assert path.read_text() == original

@@ -52,7 +52,7 @@ def provider(fake, signed_in):
         f"{fake.base}/v1",
         signed_in.access_token,
         uses_plan=True,
-        retry_auth=lambda: signed_in.refresh(force=True),
+        retry_auth=lambda token: signed_in.refresh(force=True, rejected_token=token),
     )
 
 

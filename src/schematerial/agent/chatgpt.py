@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from filelock import FileLock
 
 ISSUER = os.environ.get("SCHEMATERIAL_CHATGPT_ISSUER", "https://auth.openai.com").rstrip("/")
 RESOURCE = "https://api.openai.com/v1"
@@ -116,6 +117,8 @@ class ChatGPTAccount:
         self.path = self.home / "chatgpt.json"
         self._pending: dict[str, _Pending] = {}
         self._lock = threading.Lock()  # serializes refreshes and file writes
+        self.home.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self._file_lock = FileLock(self.home / "chatgpt.lock", mode=0o600)
         self._discovery: dict[str, Any] | None = None
 
     # --- stored record ------------------------------------------------------------
@@ -149,7 +152,7 @@ class ChatGPTAccount:
         }
 
     def mark_disclosure_seen(self) -> None:
-        with self._lock:
+        with self._lock, self._file_lock:
             record = self._record()
             if record:
                 record["disclosure_seen"] = True
@@ -275,7 +278,7 @@ class ChatGPTAccount:
                 previous.get("disclosure_seen") and previous.get("subject") == claims.get("sub")
             ),
         }
-        with self._lock:
+        with self._lock, self._file_lock:
             write_private(self.path, record)
         return self.status()
 
@@ -317,9 +320,15 @@ class ChatGPTAccount:
             return record["access_token"]
         return self.refresh()
 
-    def refresh(self, force: bool = False) -> str:
-        with self._lock:
+    def refresh(self, force: bool = False, rejected_token: str | None = None) -> str:
+        # Capture the rejected generation before waiting for the shared transaction lock.
+        observed = (
+            rejected_token if rejected_token is not None else self._record().get("access_token")
+        )
+        with self._lock, self._file_lock:
             record = self._record()  # read inside the lock: another thread may have refreshed
+            if force and record.get("access_token") and record["access_token"] != observed:
+                return record["access_token"]
             if not force and time.time() < float(record.get("expires_at", 0)) - REFRESH_MARGIN:
                 return record["access_token"]
             earliest = record.get("earliest_refresh_at")
@@ -374,7 +383,7 @@ class ChatGPTAccount:
 
     def sign_out(self) -> bool:
         """Revoke and forget the tokens. True when OpenAI confirmed the revocation."""
-        with self._lock:
+        with self._lock, self._file_lock:
             record = self._record()
             confirmed = False
             token = record.get("refresh_token")
@@ -406,7 +415,7 @@ class ChatGPTAccount:
     def forget(self) -> None:
         """Sign out and drop the registration, so the next sign-in can pick another account."""
         self.sign_out()
-        with self._lock:
+        with self._lock, self._file_lock:
             host = self._record().get("ext_agent_host_id")
             write_private(self.path, {"ext_agent_host_id": host} if host else {})
 

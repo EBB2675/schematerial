@@ -22,7 +22,7 @@ def client(project, account, fake):
         f"{fake.base}/v1",
         account.access_token,
         uses_plan=True,
-        retry_auth=lambda: account.refresh(force=True),
+        retry_auth=lambda token: account.refresh(force=True, rejected_token=token),
     )
     app = create_app(project, account, port=41234, backends={"chatgpt": backend})
     return TestClient(app, base_url="http://127.0.0.1:41234")
@@ -121,3 +121,45 @@ def test_the_chat_streams_events(client, fake, account):
     history = client.get(f"/api/pairs/{PAIR}/chat").json()["messages"]
     assert history[-1]["text"] == "Nothing mapped yet."
     assert client.delete(f"/api/pairs/{PAIR}/chat").json()["messages"] == []
+
+
+def test_reopened_crosswalk_license_survives_settings_download_and_decision(project, account):
+    from schematerial.crosswalk import DEFAULT_LICENSE
+    from schematerial.project import Project
+
+    license = "https://creativecommons.org/licenses/by/4.0/"
+    project.settings.update({"license": license})
+    crosswalk = project.crosswalk(PAIR)
+    crosswalk._save()
+    project.settings.update({"license": DEFAULT_LICENSE})
+    reopened = Project(project.folder, project.settings)
+    client = TestClient(
+        create_app(reopened, account, port=41234, backends={}), base_url="http://127.0.0.1:41234"
+    )
+    for changes in (
+        {"reviewer_label": "New name"},
+        {"model": "another"},
+        {"provider": "api-key"},
+        {"license": DEFAULT_LICENSE},
+    ):
+        assert client.put("/api/settings", json=changes).status_code == 200
+        assert f"#license: {license}" in client.get(f"/api/pairs/{PAIR}/download").text
+    response = client.post(
+        f"/api/pairs/{PAIR}/decisions",
+        json={
+            "decision": "accept",
+            "origin": "manual",
+            "subject_id": "bamv0:SAMPLE",
+            "object_id": "bamv1:SAMPLE",
+            "predicate": "skos:closeMatch",
+        },
+    )
+    assert response.status_code == 200
+    assert f"#license: {license}" in crosswalk.path.read_text()
+
+
+def test_license_default_applies_to_browsed_but_unsaved_crosswalk(client, project):
+    project.crosswalk(PAIR)
+    license = "https://creativecommons.org/licenses/by/4.0/"
+    assert client.put("/api/settings", json={"license": license}).status_code == 200
+    assert f"#license: {license}" in client.get(f"/api/pairs/{PAIR}/download").text

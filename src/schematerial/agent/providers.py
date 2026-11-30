@@ -67,7 +67,7 @@ class ResponsesProvider:
         base: str,
         token: Callable[[], str],
         uses_plan: bool,
-        retry_auth: Callable[[], str] | None = None,
+        retry_auth: Callable[[str], str] | None = None,
     ):
         self.key, self.label, self.base = key, label, base.rstrip("/")
         self._token, self._retry_auth = token, retry_auth
@@ -83,12 +83,13 @@ class ResponsesProvider:
         return {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
 
     def models(self) -> list[dict[str, str]]:
+        token = self._token()
         response = httpx.get(
-            f"{self.base}/models", headers=self._headers(self._token()), timeout=30
+            f"{self.base}/models", headers=self._headers(token), timeout=30
         )
         if response.status_code == 401 and self._retry_auth:
             response = httpx.get(
-                f"{self.base}/models", headers=self._headers(self._retry_auth()), timeout=30
+                f"{self.base}/models", headers=self._headers(self._retry_auth(token)), timeout=30
             )
         if response.status_code != 200:
             raise _error(response)
@@ -118,7 +119,7 @@ class ResponsesProvider:
                 ) as response,
             ):
                 if response.status_code == 401 and self._retry_auth and attempt == 0:
-                    token = self._retry_auth()
+                    token = self._retry_auth(token)
                     continue
                 if response.status_code in (502, 503) and attempt < 2:
                     time.sleep(2 * (attempt + 1))
@@ -148,7 +149,7 @@ def chatgpt(account: ChatGPTAccount) -> ResponsesProvider:
         API,
         account.access_token,
         uses_plan=True,
-        retry_auth=lambda: account.refresh(force=True),
+        retry_auth=lambda token: account.refresh(force=True, rejected_token=token),
     )
 
 

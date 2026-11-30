@@ -85,7 +85,11 @@ def load() -> Schema:
         if any(str(value).lower() in {"true", "1"} for value in flags):
             continue
         labels = texts(subject, RDFS.label, SKOS.prefLabel)
-        definitions = texts(subject, URIRef(DEFINITION), SKOS.definition, RDFS.comment)
+        definitions = (
+            texts(subject, URIRef(DEFINITION))
+            or texts(subject, SKOS.definition)
+            or texts(subject, RDFS.comment)
+        )
         parents = sorted(
             {
                 found

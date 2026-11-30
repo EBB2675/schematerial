@@ -79,7 +79,11 @@ class Project:
                     license=self.settings.read()["license"],
                 )
                 self._ignore_workdir()
-            return self._crosswalks[pair_key]
+            crosswalk = self._crosswalks[pair_key]
+            if not crosswalk.path.exists():
+                # Browsing can cache an empty crosswalk before its first saved decision.
+                crosswalk.license = self.settings.read()["license"]
+            return crosswalk
 
     def matcher(self, pair_key: str) -> Matcher:
         with self._lock:

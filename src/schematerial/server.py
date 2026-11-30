@@ -117,8 +117,6 @@ def create_app(
             else:
                 raise HTTPException(400, "Use your ORCID (0000-0000-0000-0000) or a URL.")
         updated = project.settings.update(changes)
-        for key in PAIRS:
-            project.crosswalk(key).license = updated["license"]
         return updated
 
     # --- browsing and matching -------------------------------------------------------
