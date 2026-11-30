@@ -12,8 +12,7 @@
     <div class="brand">schematerial</div>
     <nav id="pairs" class="pairs" aria-label="Mapping direction"></nav>
     <div class="bar-right">
-      <span id="counts" class="counts"></span>
-      <a id="download" class="button ghost" href="#" download>Download SSSOM</a>
+      <a id="download" class="button ghost" href="#" download>Export</a>
       <button id="toggle-assistant" class="button ghost" aria-pressed="false">Assistant</button>
       <button id="open-settings" class="button ghost" aria-label="Settings">Settings</button>
     </div>
@@ -21,11 +20,12 @@
   <main class="layout" id="layout">
     <aside class="types" aria-label="Source types">
       <div class="types-head">
+        <span id="counts" class="counts"></span>
         <input id="type-filter" type="search" placeholder="Filter source types" aria-label="Filter source types">
         <div class="seg" role="group" aria-label="Show">
           <button data-show="all" class="on">All</button>
-          <button data-show="open">Open</button>
-          <button data-show="done">Mapped</button>
+          <button data-show="open">Unmapped</button>
+          <button data-show="done">Type mapped</button>
         </div>
       </div>
       <ul id="type-list" class="type-list"></ul>

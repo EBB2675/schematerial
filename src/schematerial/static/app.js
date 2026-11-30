@@ -7,6 +7,7 @@ const USAGE_LINK = "https://chatgpt.com/settings/usage";
 const state = {
   info: null, pair: null, types: [], best: {}, filter: "", show: "all",
   selected: null, detail: null, targetTypes: [], fieldTarget: null, fields: null,
+  reviewTarget: null, manualTarget: null, reviewField: null,
   assistant: false, chat: { messages: [], busy: false, provider: null, model: "", models: [] },
 };
 
@@ -60,23 +61,33 @@ const richText = (text) => escapeHtml(text)
 const pairInfo = () => state.info.pairs.find((pair) => pair.key === state.pair);
 const enc = encodeURIComponent;
 
-function scoreBar(score) {
-  const width = Math.max(4, Math.min(100, (score / 6) * 100));
-  return h("span", { class: "score", title: `score ${score}` }, h("i", { style: `width:${width}%` }));
+function disclosure(title, ...content) {
+  return h("details", { class: "disclosure" }, h("summary", {}, title), ...content);
 }
 
 function predicateSelect(value = "skos:closeMatch") {
   const select = h("select", { class: "predicate", "aria-label": "Predicate" });
   for (const predicate of state.info.predicates) {
-    select.append(h("option", { value: predicate, selected: predicate === value }, predicate.replace("skos:", "")));
+    select.append(h("option", { value: predicate, selected: predicate === value }, ({closeMatch: "Close match", exactMatch: "Exact match", broadMatch: "Broader target", narrowMatch: "Narrower target", relatedMatch: "Related match"})[predicate.replace("skos:", "")] || predicate));
   }
   return select;
 }
 
+function relationshipControl(select) {
+  const control = disclosure("", select);
+  const update = () => { control.querySelector("summary").textContent = `${select.selectedOptions[0]?.textContent || "Relationship"} · Change`; };
+  select.addEventListener("change", update);
+  update();
+  return control;
+}
+
 function reasons(candidate) {
-  return h("ul", { class: "reasons" },
-    (candidate.evidence || []).map((text) => h("li", { class: "for" }, text)),
-    (candidate.review || []).map((text) => h("li", { class: "check" }, text)));
+  return h("div", {},
+    h("ul", { class: "reasons" }, (candidate.review || []).map((text) => h("li", { class: "check" }, text))),
+    disclosure("Match details", h("ul", { class: "reasons" },
+      (candidate.evidence || []).map((text) => h("li", { class: "for" }, text))),
+      h("p", { class: "sub" }, `Match score: ${candidate.score ?? "—"}`)));
+
 }
 
 function statusTag(row) {
@@ -106,6 +117,8 @@ function writeHash() {
 
 async function choosePair(key, typeCode = null) {
   state.pair = key;
+  try { localStorage.setItem("schematerial-pair", key); } catch {}
+  state.reviewTarget = null; state.manualTarget = null; state.reviewField = null;
   state.selected = null; state.detail = null; state.fields = null; state.best = {};
   renderPairs();
   $("#detail").replaceChildren(h("div", { class: "empty" }, "Loading the schemas…"));
@@ -118,6 +131,7 @@ async function choosePair(key, typeCode = null) {
   state.targetTypes = targets.types;
   $("#download").href = `/api/pairs/${key}/download`;
   renderTypeList();
+  renderCounts();
   $("#detail").replaceChildren(h("div", { class: "empty" }, `Pick a ${types.source} type on the left.`));
   if (typeCode && state.types.some((item) => item.code === typeCode)) selectType(typeCode);
   else writeHash();
@@ -137,14 +151,15 @@ async function refreshTypes() {
 
 async function selectType(code) {
   state.selected = code;
+  state.reviewTarget = null; state.manualTarget = null; state.reviewField = null;
   writeHash();
   renderTypeList();
   $("#detail").replaceChildren(h("div", { class: "loading" }, "Running the matcher…"));
   state.detail = await api(`/api/pairs/${state.pair}/types/${enc(code)}`);
   const accepted = state.detail.mappings.find((row) => row.subject_id === state.detail.type.id && row.status === "accepted");
-  const first = state.detail.candidates[0];
+
   if (!state.toOntology) {
-    const pick = accepted?.object_id || first?.object_id || null;
+    const pick = accepted?.object_id || null;
     state.fieldTarget = pick ? pick.split(":").slice(1).join(":") : null;
   }
   await loadFields();
@@ -172,6 +187,16 @@ async function reloadDetail() {
 async function decide(body, done) {
   try {
     await api(`/api/pairs/${state.pair}/decisions`, { method: "POST", body });
+    if (body.decision === "accept" && !state.toOntology && body.subject_id === state.detail?.type.id) {
+      state.fieldTarget = body.object_id.split(":").slice(1).join(":");
+    }
+    if (body.decision === "remove" && !state.toOntology && body.subject_id === state.detail?.type.id
+        && body.object_id.split(":").slice(1).join(":") === state.fieldTarget) {
+      const remaining = state.detail.mappings.find((row) => row.subject_id === body.subject_id
+        && row.status === "accepted" && row.object_id !== body.object_id);
+      state.fieldTarget = remaining ? remaining.object_id.split(":").slice(1).join(":") : null;
+    }
+    state.manualTarget = null;
     toast(done);
     await Promise.all([reloadDetail(), refreshTypes()]);
   } catch (error) {
@@ -183,17 +208,24 @@ async function decide(body, done) {
 // --- rendering: header and list -------------------------------------------------------------
 
 function renderPairs() {
-  const nav = $("#pairs");
-  nav.replaceChildren(...state.info.pairs.map((pair) => h("button", {
-    class: pair.key === state.pair ? "on" : "", onclick: () => choosePair(pair.key),
-  }, pair.title)));
+  const pairs = state.info.pairs;
+  const current = pairInfo() || pairs[0];
+  const label = (key) => ({"bam-v0": "BAM v0", "bam-v1": "BAM v1", pmdco: "PMDco"})[key] || key;
+  const from = h("select", { "aria-label": "From schema", onchange: (event) => {
+    const available = pairs.filter((p) => p.source === event.target.value);
+    choosePair((available.find((p) => p.target === current.target) || available[0]).key);
+  } }, [...new Set(pairs.map((p) => p.source))].map((key) => h("option", {value: key, selected: key === current.source}, label(key))));
+  const to = h("select", { "aria-label": "To schema", onchange: (event) => choosePair(event.target.value) },
+    pairs.filter((p) => p.source === current.source).map((p) => h("option", {value: p.key, selected: p.key === current.key}, label(p.target))));
+  $("#pairs").replaceChildren(h("label", {}, "From", from), h("label", {}, "To", to));
+
 }
 
 function renderCounts() {
   const pair = state.pair && pairInfo();
   if (!pair) return;
-  const { accepted, suggested, rejected } = pair.counts;
-  $("#counts").textContent = `${accepted} accepted · ${suggested} suggested · ${rejected} rejected`;
+  const { accepted, suggested } = pair.counts;
+  $("#counts").textContent = `${accepted} mappings accepted · ${suggested} to review`;
 }
 
 function renderTypeList() {
@@ -232,43 +264,59 @@ function renderDetail() {
 
   const sections = [
     h("h1", {}, type.label),
-    h("div", { class: "sub mono" }, type.id),
+
     type.description ? h("p", { class: "desc" }, type.description) : null,
-    h("div", { class: "facts" }, facts.map((fact) => h("span", { class: "fact" }, fact))),
+    disclosure("Source details", h("p", { class: "mono" }, type.id), h("div", { class: "facts" }, facts.map((fact) => h("span", { class: "fact" }, fact)))),
     h("h2", {}, "Type mapping", h("span", { class: "hint" }, `to ${state.toOntology ? "an ontology class" : "a target type"}`)),
-    typeRows.map(mappingCard),
-    candidates.filter((c) => !decidedTargets.has(c.object_id)).map((c) => candidateCard(c)),
+    matchReview(typeRows, candidates.filter((c) => !decidedTargets.has(c.object_id))),
     !candidates.length && !typeRows.length ? h("p", { class: "sub" }, "The matcher found nothing with enough in common. Search by hand, or ask the assistant.") : null,
-    manualPicker(type.id),
+
     fieldsSection(),
   ];
   $("#detail").replaceChildren(...sections.flat().filter(Boolean));
 }
 
+function matchReview(rows, candidates) {
+  const accepted = rows.filter((row) => row.status === "accepted");
+  const pending = [...rows.filter((row) => row.status === "suggested"), ...candidates];
+  if (state.manualTarget && !pending.some((row) => row.object_id === state.manualTarget.object_id)) pending.push(state.manualTarget);
+  const selected = pending.find((row) => row.object_id === state.reviewTarget) || pending[0];
+  const preview = h("div", { class: "match-preview" });
+  const choose = h("select", { "aria-label": "Match to review", onchange: (event) => {
+    state.reviewTarget = event.target.value; renderDetail();
+  } }, pending.map((row) => h("option", {value: row.object_id, selected: row === selected}, row.object_label || row.object_id)));
+  if (selected) preview.append(h("label", {class: "match-choice"}, "Suggested match", choose),
+    selected.status ? mappingCard(selected) : candidateCard(selected));
+  const alternatives = h("div", {}, preview, disclosure("Find another match", manualPicker(state.detail.type.id)));
+  return h("div", {}, accepted.map(mappingCard),
+    accepted.length && !state.manualTarget ? disclosure("Add another mapping", alternatives) : alternatives,
+    rows.some((row) => row.status === "rejected") ? disclosure("Rejected suggestions", rows.filter((row) => row.status === "rejected").map(mappingCard)) : null);
+}
+
 function mappingCard(row) {
   const predicate = predicateSelect(row.predicate_id);
   const actions = row.status === "suggested"
-    ? [predicate,
+    ? [relationshipControl(predicate),
        h("button", { class: "button small good", onclick: () => decide({ decision: "accept", origin: "row", subject_id: row.subject_id, object_id: row.object_id, predicate: predicate.value }, "Accepted") }, "Accept"),
        h("button", { class: "button small bad", onclick: () => decide({ decision: "reject", origin: "row", subject_id: row.subject_id, object_id: row.object_id, predicate: predicate.value }, "Rejected") }, "Reject")]
     : [h("span", { class: "mono" }, (row.predicate_modifier === "Not" ? "not " : "") + row.predicate_id.replace("skos:", "")),
        h("button", { class: "button small ghost", onclick: () => decide({ decision: "remove", subject_id: row.subject_id, object_id: row.object_id }, "Undone") }, "Undo")];
   return h("div", { class: "card" },
     h("div", { class: "card-head" }, statusTag(row), h("span", { class: "title" }, row.object_label || row.object_id),
-      h("span", { class: "mono sub" }, row.object_id), h("span", { class: "actions" }, actions)),
+      disclosure("Identifier", h("span", { class: "mono sub" }, row.object_id)), h("span", { class: "actions" }, actions)),
     row.comment ? h("div", { class: "reasons" }, row.comment) : null,
     row.confidence ? h("div", { class: "sub" }, `assistant confidence ${row.confidence}`) : null);
 }
 
 function candidateCard(candidate) {
   const predicate = predicateSelect("skos:closeMatch");
-  const send = (decision) => decide({ decision, origin: "matcher", subject_id: candidate.subject_id, object_id: candidate.object_id, predicate: predicate.value }, decision === "accept" ? "Accepted" : "Rejected");
+  const send = (decision) => decide({ decision, origin: candidate.manual ? "manual" : "matcher", subject_id: candidate.subject_id, object_id: candidate.object_id, predicate: predicate.value }, decision === "accept" ? "Accepted" : "Rejected");
   return h("div", { class: "card" },
     h("div", { class: "card-head" },
-      candidate.declared ? h("span", { class: "tag declared", title: "the source itself states this link" }, "declared") : h("span", { class: "tag" }, "matcher"),
-      h("span", { class: "title" }, candidate.object_label), h("span", { class: "mono sub" }, candidate.object_id),
-      scoreBar(candidate.score),
-      h("span", { class: "actions" }, predicate,
+      candidate.declared ? h("span", { class: "tag declared", title: "the source itself states this link" }, "declared") : h("span", { class: "tag" }, candidate.manual ? "manual" : "matcher"),
+      h("span", { class: "title" }, candidate.object_label), disclosure("Identifier", h("span", { class: "mono sub" }, candidate.object_id)),
+
+      h("span", { class: "actions" }, relationshipControl(predicate),
         h("button", { class: "button small good", onclick: () => send("accept") }, "Accept"),
         h("button", { class: "button small bad", onclick: () => send("reject") }, "Reject"))),
     reasons(candidate));
@@ -277,23 +325,29 @@ function candidateCard(candidate) {
 function manualPicker(subjectId) {
   const input = h("input", { type: "search", placeholder: "Map by hand: search target types", "aria-label": "Search target types" });
   const results = h("ul", { class: "results", hidden: true });
-  const predicate = predicateSelect();
   let timer = null;
   input.addEventListener("input", () => {
     clearTimeout(timer);
     timer = setTimeout(async () => {
       if (!input.value.trim()) { results.hidden = true; return; }
-      const found = await api(`/api/pairs/${state.pair}/search?q=${enc(input.value)}&limit=15`);
+      const query = input.value;
+      let found;
+      try { found = await api(`/api/pairs/${state.pair}/search?q=${enc(query)}&limit=15`); }
+      catch (error) { toast(error.message, true); return; }
+      if (input.value !== query || !input.isConnected) return;
       results.replaceChildren(...found.types.map((item) => h("li", {
         onclick: () => {
           results.hidden = true; input.value = "";
-          decide({ decision: "accept", origin: "manual", subject_id: subjectId, object_id: item.id, predicate: predicate.value }, "Accepted");
+          state.manualTarget = {subject_id: subjectId, object_id: item.id, object_label: item.label, manual: true,
+            evidence: [item.description || "Selected by hand. Review before accepting."], review: []};
+          state.reviewTarget = item.id;
+          renderDetail();
         },
       }, h("strong", {}, item.label), " ", h("span", { class: "mono sub" }, item.id))));
       results.hidden = !found.types.length;
     }, 200);
   });
-  return h("div", { class: "manual" }, input, predicate, results);
+  return h("div", { class: "manual" }, input, results);
 }
 
 function fieldsSection() {
@@ -301,15 +355,22 @@ function fieldsSection() {
   if (!type.fields.length) return null;
   const head = h("h2", {}, "Fields", h("span", { class: "hint" }, state.toOntology ? "to ontology classes" : "compared with one target type"));
   if (!state.toOntology) {
+    const targets = [...state.targetTypes];
+    const mapped = state.detail.mappings.filter((row) => row.subject_id === type.id && row.status === "accepted");
+    for (const row of mapped) {
+      if (!targets.some((item) => item.id === row.object_id)) targets.push({id: row.object_id, label: row.object_label || row.object_id});
+    }
     const select = h("select", { "aria-label": "Target type for fields" },
       h("option", { value: "" }, "Choose the target type"),
-      state.targetTypes.map((item) => h("option", { value: item.id.split(":").slice(1).join(":"), selected: state.fieldTarget === item.id.split(":").slice(1).join(":") }, `${item.label} (${item.id})`)));
+      targets.map((item) => h("option", { value: item.id.split(":").slice(1).join(":"), selected: state.fieldTarget === item.id.split(":").slice(1).join(":") }, `${item.label} (${item.id})`)));
     select.addEventListener("change", async () => {
       state.fieldTarget = select.value || null;
       await loadFields();
       renderDetail();
     });
-    const pick = h("div", { class: "target-pick" }, h("span", { class: "sub" }, "Compare the fields with"), select);
+    const pick = disclosure(state.fieldTarget ? "Change field comparison target" : "Choose a field comparison target", select);
+    const target = targets.find((item) => item.id.split(":").slice(1).join(":") === state.fieldTarget);
+    if (state.fieldTarget) head.append(h("span", {class: "hint"}, ` · ${target?.label || state.fieldTarget}`));
     if (!state.fieldTarget) return [head, pick];
     return [head, pick, fieldTable()];
   }
@@ -319,6 +380,7 @@ function fieldsSection() {
 function fieldTable() {
   if (!state.fields) return h("div", { class: "loading" }, "Comparing fields…");
   const targetFields = state.fields.target_fields;
+  const container = h("div", {class: "field-review"});
   const rows = state.fields.rows.map((row) => {
     const field = row.field;
     const decided = row.mappings.filter((m) => m.status !== "suggested");
@@ -327,6 +389,16 @@ function fieldTable() {
     const source = h("td", {},
       h("div", { class: "mono" }, field.code),
       h("div", { class: "meta" }, [field.label !== field.code ? field.label : null, field.data_type, field.units, field.multivalued ? "list" : null, field.mandatory ? "required" : null].filter(Boolean).join(" · ")));
+    const active = state.reviewField === field.id;
+    const summaryTarget = decided.find((m) => m.status === "accepted") || suggested[0] || best;
+    const summary = h("tr", {class: active ? "selected-field" : ""},
+      h("td", {}, h("button", {class: "link field-name", "aria-expanded": String(active), onclick: () => {
+        state.reviewField = active ? null : field.id;
+        container.replaceWith(fieldTable());
+      }}, field.label || field.code)),
+      h("td", {}, summaryTarget?.object_label || summaryTarget?.object_id || "No suggestion"),
+      h("td", {}, decided.some((m) => m.status === "accepted") ? "Accepted" : "Needs review"));
+    if (!active) return [summary];
     let proposal, actions;
     if (decided.some((m) => m.status === "accepted")) {
       proposal = h("td", {}, decided.map((m) => h("div", {}, statusTag(m), " ", h("span", { class: "mono" }, m.object_id.split("/").pop()), " ", h("span", { class: "meta" }, m.predicate_id.replace("skos:", "")))));
@@ -335,7 +407,7 @@ function fieldTable() {
       const m = suggested[0];
       const predicate = predicateSelect(m.predicate_id);
       proposal = h("td", {}, statusTag(m), " ", h("span", { class: "mono" }, m.object_label || m.object_id), h("div", { class: "meta" }, m.comment));
-      actions = h("td", { class: "actions" }, predicate,
+      actions = h("td", { class: "actions" }, relationshipControl(predicate),
         h("button", { class: "button small good", onclick: () => decide({ decision: "accept", origin: "row", subject_id: m.subject_id, object_id: m.object_id, predicate: predicate.value }, "Accepted") }, "Accept"),
         h("button", { class: "button small bad", onclick: () => decide({ decision: "reject", origin: "row", subject_id: m.subject_id, object_id: m.object_id, predicate: predicate.value }, "Rejected") }, "Reject"));
     } else {
@@ -356,7 +428,7 @@ function fieldTable() {
         const chosen = select.selectedOptions[0]?.dataset.origin === "matcher" ? row.candidates.find((c) => c.object_id === select.value) : null;
         why.replaceChildren(chosen ? reasons(chosen) : h("div", { class: "meta" }, "picked by hand"));
       });
-      actions = (options.length || targetFields.length) ? h("td", { class: "actions" }, predicate,
+      actions = (options.length || targetFields.length) ? h("td", { class: "actions" }, relationshipControl(predicate),
         h("button", { class: "button small good", onclick: () => send("accept") }, "Accept"),
         h("button", { class: "button small bad", onclick: () => send("reject") }, "Reject")) : h("td", {});
     }
@@ -366,11 +438,15 @@ function fieldTable() {
         actions.append(h("button", { class: "button small ghost", onclick: () => decide({ decision: "remove", subject_id: m.subject_id, object_id: m.object_id }, "Undone") }, "Undo"));
       }
     }
-    return h("tr", { class: decided.some((m) => m.status === "accepted") ? "decided" : "" }, source, proposal, actions);
+    return [summary, h("tr", {class: "field-editor"}, h("td", {colspan: 3},
+      h("div", {class: "field-context"}, ...source.childNodes),
+      h("div", {class: "field-proposal"}, ...proposal.childNodes),
+      h("div", {class: "actions"}, ...actions.childNodes)))];
   });
-  return h("table", { class: "fields" },
-    h("thead", {}, h("tr", {}, h("th", {}, "Source field"), h("th", {}, "Proposal"), h("th", {}, ""))),
-    h("tbody", {}, rows));
+  container.append(h("p", {class: "sub"}, "Select a field to review its match."), h("table", { class: "fields" },
+    h("thead", {}, h("tr", {}, h("th", {}, "Source field"), h("th", {}, "Target field"), h("th", {}, "Status"))),
+    h("tbody", {}, rows.flat())));
+  return container;
 }
 
 // --- the assistant --------------------------------------------------------------------------
@@ -637,6 +713,7 @@ async function start() {
     history.replaceState(null, "", location.pathname + (location.hash || back));
   }
   const wanted = readHash();
+  if (!wanted.pair) { try { wanted.pair = localStorage.getItem("schematerial-pair"); } catch {} }
   await choosePair(state.info.pairs.some((p) => p.key === wanted.pair) ? wanted.pair : state.info.pairs[0].key, wanted.type);
   if (state.info.account.plan_usage && !state.info.account.disclosure_seen) showDisclosure();
   if (!state.info.settings.reviewer_id) toast("Add your ORCID in Settings before you accept or reject mappings.");

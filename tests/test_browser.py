@@ -27,6 +27,7 @@ def page():
             field: {id: 'source:field', code: 'field'}, mappings: [], candidates, ruled: []
           }]};
           window.sent = [];
+          window.productionDecide = decide;
           decide = async (payload) => {
             sent.push(payload);
             const row = state.fields.rows[0];
@@ -41,13 +42,14 @@ def page():
           };
           document.body.replaceChildren(fieldTable());
         }""")
+        page.get_by_role("button", name="field", exact=True).click()
         yield page
         browser.close()
 
 
 def test_rejecting_candidate_keeps_alternative_and_rejection(page):
     page.get_by_role("button", name="Reject", exact=True).click()
-    assert "rejected" in page.locator("tbody").inner_text().lower()
+    assert "rejected" in page.locator("tbody").text_content().lower()
     assert page.get_by_label("Target").input_value() == "target:B"
     page.get_by_role("button", name="Accept", exact=True).click()
     mappings = page.evaluate("state.fields.rows[0].mappings")
@@ -65,8 +67,8 @@ def test_rejection_keeps_pending_assistant_suggestion(page):
         comment: 'Assistant evidence'});
       document.body.replaceChildren(fieldTable());
     }""")
-    assert "Assistant evidence" in page.locator("tbody").inner_text()
-    assert "target:A" in page.locator("tbody").inner_text()
+    assert "Assistant evidence" in page.locator("tbody").text_content()
+    assert "target:A" in page.locator("tbody").text_content()
     page.get_by_role("button", name="Accept", exact=True).click()
     assert page.evaluate("sent.at(-1).object_id") == "target:C"
     assert page.evaluate("state.fields.rows[0].mappings[0].status") == "rejected"
@@ -75,14 +77,103 @@ def test_rejection_keeps_pending_assistant_suggestion(page):
 @pytest.mark.parametrize("targets", [["B", "C"], ["manual", "B"]])
 @pytest.mark.parametrize("decision", ["Accept", "Reject"])
 def test_selected_target_evidence_and_decision_stay_in_sync(page, targets, decision):
-    assert "Evidence for A" in page.locator("tbody").inner_text()
+    assert "Evidence for A" in page.locator("tbody").text_content()
     for target in targets:
         page.get_by_label("Target").select_option("target:" + target)
         expected = "picked by hand" if target == "manual" else "Evidence for " + target
-        text = page.locator("tbody").inner_text()
+        text = page.locator("tbody").text_content()
         assert expected in text
         assert "Evidence for A" not in text
     page.get_by_role("button", name=decision, exact=True).click()
     sent = page.evaluate("sent.at(-1)")
     assert sent["object_id"] == "target:" + targets[-1]
     assert sent["decision"] == decision.lower()
+
+
+def test_only_selected_field_has_review_controls(page):
+    page.evaluate("""() => {
+      const row = state.fields.rows[0];
+      state.fields.rows.push({...row, field: {id: 'source:second', code: 'second'}});
+      document.body.replaceChildren(fieldTable());
+    }""")
+    assert page.get_by_role("button", name="Accept", exact=True).count() == 1
+    page.get_by_role("button", name="second", exact=True).click()
+    assert page.get_by_role("button", name="Accept", exact=True).count() == 1
+    page.get_by_role("button", name="Accept", exact=True).click()
+    assert page.evaluate("sent.at(-1).subject_id") == "source:second"
+
+
+def test_manual_match_requires_acceptance(page):
+    page.evaluate("""() => {
+      state.detail = {type: {id: 'source:type', label: 'Type', parents: [], previous: [],
+        iris: [], fields: []}, candidates: [], mappings: []};
+      api = async () => ({types: [{id: 'target:manual', label: 'Manual target'}]});
+      document.body.replaceChildren(h('section', {id: 'detail'}));
+      renderDetail();
+    }""")
+    page.get_by_text("Find another match", exact=True).click()
+    page.get_by_label("Search target types").fill("Manual")
+    page.get_by_text("Manual target", exact=True).click()
+    assert page.evaluate("sent.length") == 0
+    page.get_by_role("button", name="Accept", exact=True).click()
+    assert page.evaluate("sent.at(-1).object_id") == "target:manual"
+    assert page.evaluate("sent.at(-1).origin") == "manual"
+
+
+def test_schema_selectors_only_offer_supported_pairs(page):
+    page.evaluate("""() => {
+      state.info.pairs = [
+        {key: 'a', source: 'bam-v0', target: 'bam-v1'},
+        {key: 'b', source: 'bam-v0', target: 'pmdco'},
+        {key: 'c', source: 'bam-v1', target: 'pmdco'}];
+      state.pair = 'a';
+      choosePair = async (key) => {state.pair = key; renderPairs();};
+      document.body.replaceChildren(h('nav', {id: 'pairs'}));
+      renderPairs();
+    }""")
+    assert page.get_by_label("To schema").locator("option").count() == 2
+    page.get_by_label("From schema").select_option("bam-v1")
+    assert page.get_by_label("To schema").locator("option").count() == 1
+    assert page.evaluate("state.pair") == "c"
+
+
+def test_accepting_type_updates_field_target_and_undo_clears_it(page):
+    page.evaluate("""async () => {
+      state.detail = {type: {id: 'source:type'}, mappings: []};
+      state.fieldTarget = 'old';
+      api = async () => ({});
+      toast = () => {};
+      reloadDetail = async () => {};
+      refreshTypes = async () => {};
+      await productionDecide({decision: 'accept', subject_id: 'source:type', object_id: 'target:new'}, 'Accepted');
+    }""")
+    assert page.evaluate("state.fieldTarget") == "new"
+    page.evaluate("""async () => {
+      await productionDecide({decision: 'remove', subject_id: 'source:type', object_id: 'target:new'}, 'Undone');
+    }""")
+    assert page.evaluate("state.fieldTarget") is None
+
+
+def test_workspace_layout(page):
+    root = Path(__file__).parents[1] / "src/schematerial/static"
+    page.evaluate("html => { document.body.innerHTML = html; }", root.joinpath("index.html").read_text())
+    page.add_style_tag(content=root.joinpath("app.css").read_text())
+    page.evaluate("""() => {
+      state.info.pairs = [{key: 'a', source: 'bam-v0', target: 'bam-v1', counts: {accepted: 0, suggested: 3}}];
+      state.pair = 'a';
+      state.detail = {type: {id: 'source:sample', label: 'Sample', description: 'A material sample for analysis.',
+        parents: [], previous: [], iris: [], fields: [{id: 'source:field'}]},
+        candidates: [{subject_id: 'source:sample', object_id: 'target:sample', object_label: 'Sample',
+          score: 5, evidence: ['Matching name and structure'], review: ['Check required fields']}], mappings: []};
+      state.fieldTarget = 'sample';
+      state.targetTypes = [{id: 'target:sample', label: 'Sample'}];
+      state.types = [{code: 'sample', label: 'Sample', parents: [], status: {}}];
+      renderPairs(); renderCounts(); renderTypeList(); renderDetail();
+    }""")
+    assert page.get_by_text("Check required fields", exact=True).is_visible()
+    assert page.get_by_role("button", name="Accept", exact=True).count() == 2
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.screenshot(path="/tmp/schematerial-desktop.png", full_page=True)
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.screenshot(path="/tmp/schematerial-mobile.png", full_page=True)
