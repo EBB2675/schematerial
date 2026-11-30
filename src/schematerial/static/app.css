@@ -146,3 +146,57 @@ dialog::backdrop { background: rgba(20,24,31,.35); }
   color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px; z-index: 20; max-width: 80vw; }
 .toast.bad { background: var(--bad); }
 .loading { color: var(--muted); padding: 10px 0; }
+
+/* Keep the workspace focused on one review at a time. */
+:root { font-size: 16px; }
+.bar { padding: 14px 20px; gap: 24px; flex-wrap: wrap; }
+.pairs { gap: 16px; }
+.pairs label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+.pairs select { background-color: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 28px 7px 10px; }
+select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%235d6675' stroke-width='1.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 9px center; padding-right: 28px !important; }
+.types-head { padding: 16px; gap: 12px; }
+.counts { font-size: 14px; line-height: 1.6; }
+.seg button { font-size: 14px; padding: 7px 2px; }
+.type-list li { padding: 12px 16px; }
+.detail { padding: 28px 32px 60px; }
+.detail h1 { font-size: 26px; }
+.detail h2 { font-size: 18px; margin-top: 28px; }
+.detail > .disclosure { margin-top: 12px; }
+.disclosure { margin: 8px 0; font-size: 14px; }
+.disclosure summary { color: var(--muted); cursor: pointer; width: fit-content; }
+.disclosure[open] > summary { margin-bottom: 12px; }
+.match-choice { display: grid; gap: 8px; font-size: 14px; color: var(--muted); margin-bottom: 12px; }
+.match-choice select { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background-color: white; color: var(--ink); font-size: 16px; }
+.card { padding: 18px; }
+.card-head { align-items: flex-start; }
+.card-head .actions { flex-wrap: wrap; }
+.button.small, select.predicate { font-size: 14px; padding: 6px 10px; }
+.tag { font-size: 13px; }
+.reasons { font-size: 14px; }
+.field-review { margin-top: 16px; }
+table.fields th, table.fields td { font-size: 14px; padding: 12px; }
+.field-name { text-align: left; font-weight: 600; }
+.selected-field { background: var(--accent-soft); }
+.field-editor td { background: #f8fafc; padding: 20px !important; }
+.field-editor .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
+.field-context { margin-bottom: 12px; }
+.field-proposal { overflow-wrap: anywhere; }
+button:focus-visible, a:focus-visible, summary:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid #7ca6e5; outline-offset: 3px; }
+@media (max-width: 1100px) {
+  .layout { grid-template-columns: 240px minmax(0, 1fr); }
+  .layout.with-assistant { grid-template-columns: 220px minmax(0, 1fr); }
+  .assistant { position: fixed; right: 0; top: 80px; bottom: 0; width: min(400px, 100vw); z-index: 10; box-shadow: -8px 0 24px #0002; }
+  .detail { padding: 24px 20px; }
+  .card-head .actions { margin-left: 0; width: 100%; }
+}
+@media (max-width: 650px) {
+  .bar { gap: 12px; padding: 12px; }
+  .brand { width: 100%; }
+  .bar-right { margin-left: 0; gap: 6px; }
+  .layout, .layout.with-assistant { grid-template-columns: minmax(0, 1fr); grid-template-rows: 240px auto; overflow: auto; }
+  .types { max-height: 240px; min-height: 180px; border-bottom: 1px solid var(--line); }
+  .detail { overflow: visible; padding: 20px 12px; }
+  .assistant { top: 160px; }
+  table.fields { table-layout: fixed; }
+  table.fields td { overflow-wrap: anywhere; }
+}

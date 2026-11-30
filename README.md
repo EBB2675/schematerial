@@ -35,6 +35,13 @@ Windows: `.venv\Scripts\activate`.)
 folder; give another folder with `schematerial path/to/project`. Stop it with
 Ctrl+C.
 
+Choose your **From** and **To** schemas, then select a source type. Review one
+suggested match at a time; **Find another match** lets you search and preview a
+manual choice before accepting it. Accepting a type mapping selects its target
+for field comparison. Select a field row to review its suggestion, relationship,
+and evidence. Additional type mappings remain available under **Add another mapping**.
+Use **Export** to download the current direction as SSSOM.
+
 Before you review, add your ORCID in **Settings**. It goes into the crosswalk
 as the reviewer.
 
