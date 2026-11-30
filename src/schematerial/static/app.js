@@ -185,8 +185,13 @@ async function reloadDetail() {
 // --- decisions ---------------------------------------------------------------------------
 
 async function decide(body, done) {
+  const pair = state.pair;
+  const selected = state.selected;
+  const sourceId = state.detail?.type.id;
   try {
-    await api(`/api/pairs/${state.pair}/decisions`, { method: "POST", body });
+    await api(`/api/pairs/${pair}/decisions`, { method: "POST", body });
+    // The save belongs to its original workspace; navigation must not redirect its UI updates.
+    if (state.pair !== pair || state.selected !== selected || state.detail?.type.id !== sourceId) return;
     if (body.decision === "accept" && !state.toOntology && body.subject_id === state.detail?.type.id) {
       state.fieldTarget = body.object_id.split(":").slice(1).join(":");
     }
@@ -282,11 +287,18 @@ function matchReview(rows, candidates) {
   if (state.manualTarget && !pending.some((row) => row.object_id === state.manualTarget.object_id)) pending.push(state.manualTarget);
   const selected = pending.find((row) => row.object_id === state.reviewTarget) || pending[0];
   const preview = h("div", { class: "match-preview" });
+  const card = h("div", {});
+  const showCandidate = (candidate) => {
+    card.replaceChildren(candidate.status ? mappingCard(candidate) : candidateCard(candidate));
+  };
   const choose = h("select", { "aria-label": "Match to review", onchange: (event) => {
-    state.reviewTarget = event.target.value; renderDetail();
+    state.reviewTarget = event.target.value;
+    showCandidate(pending.find((row) => row.object_id === state.reviewTarget));
   } }, pending.map((row) => h("option", {value: row.object_id, selected: row === selected}, row.object_label || row.object_id)));
-  if (selected) preview.append(h("label", {class: "match-choice"}, "Suggested match", choose),
-    selected.status ? mappingCard(selected) : candidateCard(selected));
+  if (selected) {
+    showCandidate(selected);
+    preview.append(h("label", {class: "match-choice"}, "Suggested match", choose), card);
+  }
   const alternatives = h("div", {}, preview, disclosure("Find another match", manualPicker(state.detail.type.id)));
   return h("div", {}, accepted.map(mappingCard),
     accepted.length && !state.manualTarget ? disclosure("Add another mapping", alternatives) : alternatives,
@@ -392,9 +404,12 @@ function fieldTable() {
     const active = state.reviewField === field.id;
     const summaryTarget = decided.find((m) => m.status === "accepted") || suggested[0] || best;
     const summary = h("tr", {class: active ? "selected-field" : ""},
-      h("td", {}, h("button", {class: "link field-name", "aria-expanded": String(active), onclick: () => {
+      h("td", {}, h("button", {class: "link field-name", "data-field-id": field.id, "aria-expanded": String(active), onclick: () => {
         state.reviewField = active ? null : field.id;
-        container.replaceWith(fieldTable());
+        const replacement = fieldTable();
+        container.replaceWith(replacement);
+        [...replacement.querySelectorAll(".field-name")]
+          .find((button) => button.dataset.fieldId === field.id)?.focus({ preventScroll: true });
       }}, field.label || field.code)),
       h("td", {}, summaryTarget?.object_label || summaryTarget?.object_id || "No suggestion"),
       h("td", {}, decided.some((m) => m.status === "accepted") ? "Accepted" : "Needs review"));

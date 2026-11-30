@@ -185,3 +185,74 @@ def test_workspace_layout(page, tmp_path):
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.screenshot(path=tmp_path / "schematerial-mobile.png", full_page=True)
+
+
+@pytest.mark.parametrize("decision", ["accept", "remove"])
+@pytest.mark.parametrize("navigation", ["pair", "source"])
+def test_delayed_decision_does_not_change_new_context(page, decision, navigation):
+    page.evaluate("""({decision, navigation}) => {
+      state.pair = 'bam-v0_to_pmdco';
+      state.selected = 'SAMPLE';
+      state.toOntology = true;
+      state.detail = {type: {id: 'bamv0:SAMPLE'}, mappings: []};
+      window.requests = [];
+      window.refreshes = 0;
+      api = (path, options) => {
+        requests.push({path, body: options.body});
+        return new Promise(resolve => { window.finishSave = resolve; });
+      };
+      toast = () => {};
+      reloadDetail = refreshTypes = async () => { refreshes += 1; };
+      window.pendingDecision = productionDecide({decision, subject_id: 'bamv0:SAMPLE',
+        object_id: 'pmdco:PMD_0000933'}, 'Saved');
+      if (navigation === 'pair') {
+        state.pair = 'bam-v0_to_bam-v1';
+        state.toOntology = false;
+      } else {
+        state.selected = 'OTHER';
+        state.detail = {type: {id: 'bamv0:OTHER'}, mappings: []};
+      }
+      state.fieldTarget = 'CURRENT';
+      state.manualTarget = {object_id: 'current:manual'};
+    }""", {"decision": decision, "navigation": navigation})
+    page.evaluate("async () => { finishSave({}); await pendingDecision; }")
+    assert page.evaluate("requests[0].path") == "/api/pairs/bam-v0_to_pmdco/decisions"
+    assert page.evaluate("requests[0].body.decision") == decision
+    assert page.evaluate("state.fieldTarget") == "CURRENT"
+    assert page.evaluate("state.manualTarget.object_id") == "current:manual"
+    assert page.evaluate("refreshes") == 0
+
+
+def test_additional_candidate_stays_open_and_focused(page):
+    page.evaluate("""() => {
+      state.detail = {type: {id: 'source:type', label: 'Type', parents: [], previous: [],
+        iris: [], fields: []}, candidates: ['B', 'C'].map(id => ({
+          subject_id: 'source:type', object_id: 'target:' + id, object_label: id,
+          score: 1, evidence: ['Evidence for ' + id], review: []
+        })), mappings: [{subject_id: 'source:type', object_id: 'target:A',
+          object_label: 'A', status: 'accepted', predicate_id: 'skos:closeMatch'}]};
+      document.body.replaceChildren(h('section', {id: 'detail'}));
+      renderDetail();
+    }""")
+    page.get_by_text("Add another mapping", exact=True).click()
+    choice = page.get_by_label("Match to review")
+    choice.focus()
+    choice.select_option("target:C")
+    assert choice.is_visible()
+    assert choice.evaluate("element => element === document.activeElement")
+    assert choice.input_value() == "target:C"
+    assert page.get_by_role("button", name="Accept", exact=True).is_visible()
+    assert "Evidence for C" in page.locator(".match-preview").text_content()
+    page.get_by_role("button", name="Accept", exact=True).click()
+    assert page.evaluate("sent.at(-1).object_id") == "target:C"
+
+
+@pytest.mark.parametrize("key", ["Enter", "Space"])
+def test_field_toggle_keeps_keyboard_focus(page, key):
+    button = page.get_by_role("button", name="field", exact=True)
+    button.focus()
+    for expanded in ("false", "true"):
+        page.keyboard.press(key)
+        assert button.get_attribute("aria-expanded") == expanded
+        assert button.evaluate("element => element === document.activeElement")
+        assert page.locator(".field-editor").count() == (1 if expanded == "true" else 0)
