@@ -47,7 +47,7 @@ as the reviewer.
 | bam-masterdata v0 → PMDco | object types → classes | properties → classes |
 
 bam-masterdata 0.19.0 is read in-process through its Schema Explorer exporter.
-PMDco 3.1.0 ships with schematerial (the unmodified release file, CC BY 4.0).
+PMDco 3.1.2 ships with schematerial (the unmodified release file, CC BY 4.0).
 
 The matcher treats what the sources already declare as evidence: v1's
 `prev_versions` (which v0 type or property a v1 element replaces) and the IRIs

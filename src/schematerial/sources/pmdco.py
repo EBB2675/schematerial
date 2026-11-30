@@ -1,4 +1,4 @@
-"""PMDco 3.1.0, from the unmodified release file bundled with schematerial.
+"""PMDco 3.1.2, from the unmodified release file bundled with schematerial.
 
 Every named, non-deprecated OWL class in the file is a possible target: PMDco's
 own classes and the ones it imports (BFO, IAO, OBI, ChEBI, ...), because
